@@ -29,7 +29,13 @@ jobs:
         working-directory: apps/web
         env:
           NODE_OPTIONS: --no-experimental-webstorage
-        run: pnpm exec vp test run --config vitest.config.ts src/lib/paste-markdown.test.ts
+        run: |
+          set +e
+          pnpm exec vp test run --config vitest.config.ts src/lib/paste-markdown.test.ts > "$RUNNER_TEMP/clipboard-tests.log" 2>&1
+          status=$?
+          set -e
+          python3 -c 'import sys; print(open(sys.argv[1], encoding="utf-8", errors="backslashreplace").read().encode("ascii", errors="backslashreplace").decode("ascii"))' "$RUNNER_TEMP/clipboard-tests.log"
+          exit "$status"
 
   build:
     if: github.repository == 'solcoded-art/kaneo'
