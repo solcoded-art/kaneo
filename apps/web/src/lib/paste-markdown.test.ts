@@ -113,6 +113,47 @@ describe("Markdown paste and edit round trips", () => {
     expect(pasteMarkdown(editor.view, clipboard("first\r\n\r\n\r\nlast"))).toBe(true);
     expect(editor.getHTML()).toBe("<p>first<br><br><br>last</p>");
   });
+  it("expands Slack caption aliases without losing layout or Unicode emoji", () => {
+    setup();
+    const caption = ":office: 金沢\n\n:telephone_receiver: 076-267-8008\n:computer: @hosokawa_official\n:point_up: HP\n:round_pushpin: 石川県 ✨";
+    expect(pasteMarkdown(editor.view, clipboard(caption))).toBe(true);
+    const html = editor.getHTML();
+    expect(html).toContain("🏢 金沢<br><br>📞 076-267-8008<br>💻 @hosokawa_official<br>☝️ HP<br>📍 石川県 ✨");
+    editor.commands.setContent(editor.getMarkdown(), { contentType: "markdown" });
+    expect(editor.getHTML()).toBe(html);
+  });
+  it("expands a standalone shortcode and supported Slack skin tone", () => {
+    setup();
+    expect(pasteMarkdown(editor.view, clipboard(":thumbsup::skin-tone-4:"))).toBe(true);
+    expect(editor.getText()).toBe("👍🏽");
+  });
+  it("keeps unknown shortcode, URL and code content literal", () => {
+    setup();
+    expect(pasteMarkdown(editor.view, clipboard("**:office:** :custom_company: \x60:office:\x60 https://example.com/:office:"))).toBe(true);
+    expect(editor.getHTML()).toContain("<strong>🏢</strong>");
+    expect(editor.getHTML()).toContain(":custom_company:");
+    expect(editor.getHTML()).toContain("<code>:office:</code>");
+    expect(editor.getHTML()).toContain("https://example.com/:office:");
+  });
+  it("normalizes rich clipboard emojis without flattening supported HTML", () => {
+    setup();
+    const html = '<p><strong>株式会社</strong><br><img alt=":office:" src="https://example.com/office.png"> 金沢<br><br>:telephone_receiver: 076</p><p><a href="https://example.com">HP</a> 📍</p>';
+    expect(pasteMarkdown(editor.view, clipboard("caption", html))).toBe(true);
+    const pasted = editor.getHTML();
+    expect(pasted).toContain("<strong>株式会社</strong><br>🏢 金沢<br><br>📞 076");
+    expect(pasted).toContain('href="https://example.com"');
+    expect(pasted).toContain("📍");
+    editor.commands.setContent(editor.getMarkdown(), { contentType: "markdown" });
+    expect(editor.getHTML()).toBe(pasted);
+  });
+  it("leaves unchanged Notion-style HTML to the native rich paste path", () => {
+    setup();
+    const event = clipboard("Heading\n📍 text", "<h2>Heading</h2><p>📍 <strong>text</strong></p>");
+    expect(pasteMarkdown(editor.view, event)).toBe(false);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    editor.view.pasteHTML("<h2>Heading</h2><p>📍 <strong>text</strong></p>");
+    expect(editor.getHTML()).toContain("<h2>Heading</h2><p>📍 <strong>text</strong></p>");
+  });
   it("does not unescape deliberately literal Markdown on load", () => {
     setup("\\*\\*literal\\*\\*");
     expect(editor.getHTML()).not.toContain("<strong>");
