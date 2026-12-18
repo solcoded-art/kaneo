@@ -1,4 +1,4 @@
-name: Account Plus Kaneo clipboard build
+name: Account Plus Kaneo 2.50.0 clipboard-only build
 on:
   push:
     branches:
@@ -9,19 +9,57 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  clipboard-build:
     if: github.repository == 'solcoded-art/kaneo'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      BASE_SHA: fb890b4974e6dd6c232f1de6a6b70a591dfca0a3
+      IMAGE: ghcr.io/solcoded-art/kaneo
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Pin production source and port only clipboard files
+        run: |
+          git cat-file -e "$BASE_SHA^{commit}"
+          git switch --detach "$BASE_SHA"
+          git restore --source="$GITHUB_SHA" -- apps/web/src/lib/paste-markdown.ts apps/web/src/lib/paste-markdown.test.ts packages/editor/src/safe-hard-break.ts
+          git diff --exit-code "$BASE_SHA" -- apps/api deploy Dockerfile.kaneo pnpm-lock.yaml pnpm-workspace.yaml
+          git diff --stat "$BASE_SHA"
+          python3 - <<'PY'
+          import subprocess
+          actual = set(subprocess.check_output(["git", "diff", "--name-only", "HEAD"], text=True).splitlines())
+          expected = {"apps/web/src/lib/paste-markdown.ts", "apps/web/src/lib/paste-markdown.test.ts", "packages/editor/src/safe-hard-break.ts"}
+          if actual != expected:
+              raise SystemExit(f"Unexpected source changes: {actual ^ expected}")
+          PY
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: 24.23.0
+          node-version: 24.22.2
           package-manager-cache: false
+      - name: Stamp official release version and verify complete diff
+        run: |
+          node scripts/release/apply-version.mjs 2.50.0
+          python3 - <<'PY'
+          import subprocess
+          actual = set(subprocess.check_output(["git", "diff", "--name-only", "HEAD"], text=True).splitlines())
+          expected = {"apps/web/src/lib/paste-markdown.ts", "apps/web/src/lib/paste-markdown.test.ts", "packages/editor/src/safe-hard-break.ts", "package.json", "charts/kaneo/Chart.yaml"}
+          if actual != expected:
+              raise SystemExit(f"Unexpected source changes: {actual ^ expected}")
+          PY
+          git diff --exit-code "$BASE_SHA" -- apps/api deploy Dockerfile.kaneo pnpm-lock.yaml pnpm-workspace.yaml
+          {
+            echo "Production base: $BASE_SHA"
+            echo "Patch source: $GITHUB_SHA"
+            echo 'Changed files (clipboard and official release metadata only):'
+            git diff --name-only HEAD
+          } >> "$GITHUB_STEP_SUMMARY"
       - run: pnpm install --frozen-lockfile
         env:
           HUSKY: '0'
@@ -36,25 +74,14 @@ jobs:
           set -e
           python3 -c 'import sys; print(open(sys.argv[1], encoding="utf-8", errors="backslashreplace").read().encode("ascii", errors="backslashreplace").decode("ascii"))' "$RUNNER_TEMP/clipboard-tests.log"
           exit "$status"
-
-  build:
-    if: github.repository == 'solcoded-art/kaneo'
-    needs: test
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Build patched container
-        run: docker build -f Dockerfile.kaneo -t "ghcr.io/solcoded-art/kaneo:clipboard-${GITHUB_SHA}" .
+      - name: Confirm production files still unchanged
+        run: git diff --exit-code "$BASE_SHA" -- apps/api deploy Dockerfile.kaneo pnpm-lock.yaml pnpm-workspace.yaml
+      - name: Build clipboard-only production image
+        run: docker build -f Dockerfile.kaneo --label "org.opencontainers.image.version=2.50.0" --label "org.opencontainers.image.revision=$BASE_SHA" --label "io.accountplus.clipboard.patch=$GITHUB_SHA" -t "$IMAGE:2.50.0-clipboard-${GITHUB_SHA}" .
       - name: Publish tested image
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "ghcr.io/solcoded-art/kaneo:clipboard-${GITHUB_SHA}"
-          docker image inspect --format '{{json .RepoDigests}}' "ghcr.io/solcoded-art/kaneo:clipboard-${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          docker push "$IMAGE:2.50.0-clipboard-${GITHUB_SHA}"
+          docker image inspect --format '{{json .RepoDigests}}' "$IMAGE:2.50.0-clipboard-${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
