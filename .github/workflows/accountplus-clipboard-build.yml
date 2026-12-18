@@ -1,0 +1,54 @@
+name: Account Plus Kaneo clipboard build
+on:
+  push:
+    branches:
+      - ongale/20261218-065729
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.repository == 'solcoded-art/kaneo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.23.0
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+        env:
+          HUSKY: '0'
+      - name: Run clipboard regression tests
+        working-directory: apps/web
+        env:
+          NODE_OPTIONS: --no-experimental-webstorage
+        run: pnpm exec vp test run --config vitest.config.ts src/lib/paste-markdown.test.ts
+
+  build:
+    if: github.repository == 'solcoded-art/kaneo'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build patched container
+        run: docker build -f Dockerfile.kaneo -t "ghcr.io/solcoded-art/kaneo:clipboard-${GITHUB_SHA}" .
+      - name: Publish tested image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "ghcr.io/solcoded-art/kaneo:clipboard-${GITHUB_SHA}"
+          docker image inspect --format '{{json .RepoDigests}}' "ghcr.io/solcoded-art/kaneo:clipboard-${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
