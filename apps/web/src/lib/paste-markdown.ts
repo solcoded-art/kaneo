@@ -43,6 +43,32 @@ export function pasteMarkdown(
         Boolean(node.marks?.length) ||
         hasFormatting(node.content),
     );
+  // Native ProseMirror plain-text paste collapses runs of newlines.
+  // Keep ordinary multiline text as explicit hard breaks, including empty
+  // lines, instead of relying on the clipboard parser's paragraph splitting.
+  // Markdown with actual structure or marks still uses the Markdown parser.
+  const hasRichFormatting = (nodes: typeof document.content): boolean =>
+    (nodes ?? []).some(
+      (node) =>
+        !["paragraph", "text", "hardBreak"].includes(node.type ?? "") ||
+        Boolean(node.marks?.length) ||
+        hasRichFormatting(node.content),
+    );
+  const normalized = text.replace(/\r\n?/g, "\n");
+  const explicitMarkdownBreak = /(?: {2,}|\\)\n/.test(normalized);
+  if (
+    normalized.includes("\n") &&
+    !explicitMarkdownBreak &&
+    !hasRichFormatting(document.content)
+  ) {
+    const content = normalized.split("\n").flatMap((line, index) => [
+      ...(index ? [{ type: "hardBreak" }] : []),
+      ...(line ? [{ type: "text", text: line }] : []),
+    ]);
+    event.preventDefault();
+    editor.commands.insertContent(content);
+    return true;
+  }
   if (!hasFormatting(document.content)) return false;
   event.preventDefault();
   editor.commands.insertContent(

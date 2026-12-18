@@ -94,6 +94,21 @@ describe("Markdown paste and edit round trips", () => {
       expect(editor.getHTML()).toBe("<p>line<br>break</p>");
     },
   );
+  it("preserves Japanese caption line breaks and full-width indentation", () => {
+    setup();
+    const caption = "「金沢に生きる家」\n\n\n　自然な光と暮らし。\n📍 石川県\n#金沢の家づくり";
+    expect(pasteMarkdown(editor.view, clipboard(caption))).toBe(true);
+    const html = editor.getHTML();
+    expect(html).toContain("「金沢に生きる家」<br><br><br>　自然な光と暮らし。<br>📍 石川県<br>#金沢の家づくり");
+    const saved = editor.getMarkdown();
+    editor.commands.setContent(saved, { contentType: "markdown" });
+    expect(editor.getHTML()).toBe(html);
+  });
+  it("keeps consecutive breaks in plain text with Windows newlines", () => {
+    setup();
+    expect(pasteMarkdown(editor.view, clipboard("first\r\n\r\n\r\nlast"))).toBe(true);
+    expect(editor.getHTML()).toBe("<p>first<br><br><br>last</p>");
+  });
   it("does not unescape deliberately literal Markdown on load", () => {
     setup("\\*\\*literal\\*\\*");
     expect(editor.getHTML()).not.toContain("<strong>");
