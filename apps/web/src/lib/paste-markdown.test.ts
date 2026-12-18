@@ -5,16 +5,18 @@ import { Markdown } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { pasteMarkdown } from "./paste-markdown";
+import { SafeHardBreak } from "../../../../packages/editor/src/safe-hard-break";
 
 let editor: Editor;
 afterEach(() => editor?.destroy());
 function setup(content = "") {
   editor = new Editor({
     extensions: [
-      StarterKit,
+      StarterKit.configure({ hardBreak: false, trailingNode: false }),
+      SafeHardBreak,
       TaskList,
       TaskItem.configure({ nested: true }),
-      Markdown,
+      Markdown.configure({ markedOptions: { breaks: true, gfm: true } }),
     ],
     content,
     contentType: "markdown",
@@ -101,8 +103,10 @@ describe("Markdown paste and edit round trips", () => {
     const html = editor.getHTML();
     expect(html).toContain("「金沢に生きる家」<br><br><br>　自然な光と暮らし。<br>📍 石川県<br>#金沢の家づくり");
     const saved = editor.getMarkdown();
+    expect(saved).toContain("<br><br><br>");
     editor.commands.setContent(saved, { contentType: "markdown" });
     expect(editor.getHTML()).toBe(html);
+    expect(editor.getMarkdown()).toBe(saved);
   });
   it("keeps consecutive breaks in plain text with Windows newlines", () => {
     setup();
