@@ -10,6 +10,10 @@ import HardBreak from "@tiptap/extension-hard-break";
 // `editor.isEditable` so readOnly viewers never build a transaction in the
 // first place.
 export const SafeHardBreak = HardBreak.extend<Record<string, never>>({
+  // Markdown whitespace breaks become paragraph separators when repeated.
+  // Explicit inline HTML breaks survive Markdown parsing without that ambiguity.
+  renderMarkdown: () => "<br>",
+
   addCommands() {
     return {
       setHardBreak:
