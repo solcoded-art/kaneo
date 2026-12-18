@@ -8,8 +8,18 @@ import { pasteMarkdown } from "./paste-markdown";
 import { SafeHardBreak } from "../../../../packages/editor/src/safe-hard-break";
 
 let editor: Editor;
-afterEach(() => editor?.destroy());
+afterEach(() => {
+  editor?.destroy();
+  vi.unstubAllGlobals();
+});
 function setup(content = "") {
+  // jsdom does not implement ClipboardEvent. ProseMirror's pasteHTML
+  // constructs a synthetic event when called without an event argument.
+  if (typeof ClipboardEvent === "undefined") {
+    vi.stubGlobal("ClipboardEvent", class extends Event {
+      readonly clipboardData = null;
+    });
+  }
   editor = new Editor({
     extensions: [
       StarterKit.configure({ hardBreak: false, trailingNode: false }),
@@ -133,7 +143,17 @@ describe("Markdown paste and edit round trips", () => {
     expect(editor.getHTML()).toContain("<strong>🏢</strong>");
     expect(editor.getHTML()).toContain(":custom_company:");
     expect(editor.getHTML()).toContain("<code>:office:</code>");
-    expect(editor.getHTML()).toContain("https://example.com/:office:");
+    const container = document.createElement("div");
+    container.innerHTML = editor.getHTML();
+    // GFM strips terminal punctuation from bare autolinks; compare the
+    // complete visible URL and verify its href against the native parser.
+    expect(container.textContent).toContain("https://example.com/:office:");
+    const baseline = editor.markdown!.parse("https://example.com/:office:");
+    const link = baseline.content?.[0]?.content?.find((node) =>
+      node.marks?.some((mark) => mark.type === "link"),
+    )?.marks?.find((mark) => mark.type === "link");
+    expect(link?.attrs?.href).toBeDefined();
+    expect(container.querySelector("a")?.getAttribute("href")).toBe(link?.attrs?.href);
   });
   it("normalizes rich clipboard emojis without flattening supported HTML", () => {
     setup();
